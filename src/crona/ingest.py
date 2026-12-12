@@ -47,6 +47,8 @@ def _refuse(parts):
         return "id"
     elif not HOST_RE.match(parts[1]):
         return "host"
+    elif not USER_RE.match(parts[2]):
+        return "owner"
     elif not _schedule_ok(parts[3]):
         return "schedule"
     elif not parts[5].startswith('/'):
@@ -72,6 +74,7 @@ SCORING = (
     (40, lambda rec: rec["run_as"] in PRIVILEGED),
     (25, lambda rec: int(rec["mode"], 8) & 0o022),
     (20, lambda rec: rec["target"].startswith(("/tmp/", "/var/tmp/", "/home/"))),
+    (18, lambda rec: any(token in rec["command"] for token in ("curl ", "wget "))),
     (12, lambda rec: rec["schedule"] == "@reboot" or rec["schedule"].split()[0] == "*"),
     (10, lambda rec: rec["owner"] != rec["run_as"]),
 )
@@ -103,7 +106,12 @@ def read(lines, meter=None):
     records = []
     refused = {}
     for raw in lines:
-        meter.spend(len(raw))
+        # One unit per raw line read and screened; the line's byte length is
+        # not billed so a busy export does not inflate the intake budget.
+        meter.spend(1)
+        if not isinstance(raw, str):
+            refused["shape"] = refused.get("shape", 0) + 1
+            continue
         parts = raw.split(SEP)
         why = _refuse(parts)
         if why:
@@ -113,5 +121,4 @@ def read(lines, meter=None):
         rec["weight"] = _score(rec)
         rec["band"] = _band(rec["weight"])
         records.append(rec)
-        meter.spend(5)
     return records, refused

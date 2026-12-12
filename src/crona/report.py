@@ -2,36 +2,39 @@
 
 from __future__ import annotations
 
+from . import BANDS
+
 
 def _top(counts):
-    """Most frequent facet value."""
+    """Most frequent facet value; ties break on the name (sorted input)."""
     if not counts:
         return ""
-    best = None
-    best_count = -1
-    for name in counts:
-        if counts[name] > best_count:
-            best = name
-            best_count = counts[name]
-    return best
+    return sorted(counts.items(), key=lambda item: (-item[1], item[0]))[0][0]
 
 
 def build(state):
-    """Return the published summary for one batch state."""
+    """Return the published summary for one batch state.
+
+    The nine keys are the frozen summary contract; ``bands`` and ``owners``
+    are sorted so the rendered text is byte-stable across rebuilt batches and
+    across hash-seed randomisation.
+    """
     table = state["index"]
     stats = state["stats"]
-    owners = {name: 0 for name in set(rec["owner"] for rec in state["records"])}
+    owners = {}
     for rec in state["records"]:
-        owners[rec["owner"]] = 1
-    bands = {}
-    for band in set(rec["band"] for rec in state["records"]):
-        bands[band] = sum(1 for rec in state["records"] if rec["band"] == band)
+        owners[rec["owner"]] = owners.get(rec["owner"], 0) + 1
+    owners = dict(sorted(owners.items()))
+    bands = {name: 0 for name in BANDS}
+    for rec in state["records"]:
+        bands[rec["band"]] = bands.get(rec["band"], 0) + 1
+    bands = dict(sorted(bands.items()))
     return {
         "records": table["count"],
         "hosts": len(table["buckets"]),
         "refused": sum(stats["refused"].values()),
         "asks": stats["asks"],
-        "rows": stats["asks"],
+        "rows": stats["rows"],
         "bands": bands,
         "owners": owners,
         "top_owner": _top(owners),
